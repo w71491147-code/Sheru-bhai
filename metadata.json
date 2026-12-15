@@ -1,0 +1,6 @@
+{
+  "name": "Sheru Bhai: Royal Hill Life",
+  "description": "3D open-world luxury life simulator starring Sheru Bhai. Explore Royal Hill Mansion, drive supercars and SUVs, fly a helicopter, complete city missions, and build your empire.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
