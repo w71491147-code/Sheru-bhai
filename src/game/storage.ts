@@ -90,3 +90,76 @@ export function resetSaveData(): SaveData {
   persistSaveData(fresh);
   return fresh;
 }
+
+const CUSTOM_GLB_DB = 'sheru_bhai_assets_db';
+const CUSTOM_GLB_STORE = 'models';
+const CUSTOM_GLB_KEY = 'sheru_custom_character';
+
+export interface StoredCustomGlb {
+  name: string;
+  data: ArrayBuffer;
+}
+
+function openAssetsDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(CUSTOM_GLB_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(CUSTOM_GLB_STORE)) {
+        req.result.createObjectStore(CUSTOM_GLB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
+  });
+}
+
+export async function saveCustomGlbModel(name: string, data: ArrayBuffer): Promise<void> {
+  try {
+    const db = await openAssetsDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_GLB_STORE, 'readwrite');
+      tx.objectStore(CUSTOM_GLB_STORE).put({ name, data }, CUSTOM_GLB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB quota/private-mode errors gracefully
+  }
+}
+
+export async function loadCustomGlbModel(): Promise<StoredCustomGlb | null> {
+  try {
+    const db = await openAssetsDb();
+    const record = await new Promise<StoredCustomGlb | null>((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_GLB_STORE, 'readonly');
+      const req = tx.objectStore(CUSTOM_GLB_STORE).get(CUSTOM_GLB_KEY);
+      req.onsuccess = () => resolve((req.result as StoredCustomGlb | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearCustomGlbModel(): Promise<void> {
+  try {
+    const db = await openAssetsDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(CUSTOM_GLB_STORE, 'readwrite');
+      tx.objectStore(CUSTOM_GLB_STORE).delete(CUSTOM_GLB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB errors
+  }
+}
+

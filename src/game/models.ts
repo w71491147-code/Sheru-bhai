@@ -58,14 +58,15 @@ export interface CustomGltfActor {
   mixer: THREE.AnimationMixer;
   actions: Partial<Record<GltfLocomotionState, THREE.AnimationAction>>;
   currentState: GltfLocomotionState | null;
+  hasAnimations: boolean;
   update: (dt: number, state: GltfLocomotionState) => void;
   dispose: () => void;
 }
 
 /**
- * Real GLB/GLTF 3D humanoid loader pipeline for user-supplied Mixamo / ReadyPlayerMe / Blender `.glb` characters.
+ * Real GLB/GLTF 3D humanoid loader pipeline for Sketchfab / Mixamo / ReadyPlayerMe / Blender `.glb` models.
  * Auto-scales the model to realistic 1.82m human height, grounds feet at y=0, enables shadows,
- * and binds AnimationMixer clips for Idle, Walk, Run, Sprint, and Jump with smooth cross-fades.
+ * binds AnimationMixer clips when present, and falls back to smooth procedural locomotion for static meshes.
  */
 export async function loadCustomGltfCharacter(url: string): Promise<CustomGltfActor> {
   const loader = new GLTFLoader();
@@ -93,12 +94,16 @@ export async function loadCustomGltfCharacter(url: string): Promise<CustomGltfAc
   scaledBox.getCenter(scaledCenter);
   model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
 
+  const motionPivot = new THREE.Group();
+  motionPivot.add(model);
+
   const root = new THREE.Group();
-  root.add(model);
+  root.add(motionPivot);
 
   const mixer = new THREE.AnimationMixer(model);
   const actions: Partial<Record<GltfLocomotionState, THREE.AnimationAction>> = {};
   const clips = gltf.animations ?? [];
+  const hasAnimations = clips.length > 0;
   const findClip = (patterns: RegExp[]) =>
     clips.find((c) => patterns.some((re) => re.test(c.name)));
 
@@ -120,36 +125,83 @@ export async function loadCustomGltfCharacter(url: string): Promise<CustomGltfAc
     currentState = 'idle';
   }
 
+  let procPhase = 0;
+
   return {
     root,
     mixer,
     actions,
     currentState,
+    hasAnimations,
     update(dt: number, state: GltfLocomotionState) {
-      if (state !== currentState) {
-        const nextAction = actions[state] ?? actions.idle;
-        const prevAction = currentState ? actions[currentState] : undefined;
-        if (nextAction && nextAction !== prevAction) {
-          nextAction.reset();
-          nextAction.setEffectiveTimeScale(state === 'sprint' && sprintClip === runClip ? 1.28 : 1.0);
-          nextAction.setEffectiveWeight(1);
-          nextAction.play();
-          if (prevAction) {
-            prevAction.crossFadeTo(nextAction, 0.18, true);
+      if (hasAnimations) {
+        if (state !== currentState) {
+          const nextAction = actions[state] ?? actions.idle;
+          const prevAction = currentState ? actions[currentState] : undefined;
+          if (nextAction && nextAction !== prevAction) {
+            nextAction.reset();
+            nextAction.setEffectiveTimeScale(state === 'sprint' && sprintClip === runClip ? 1.28 : 1.0);
+            nextAction.setEffectiveWeight(1);
+            nextAction.play();
+            if (prevAction) {
+              prevAction.crossFadeTo(nextAction, 0.18, true);
+            }
           }
+          currentState = state;
         }
+        mixer.update(dt);
+      } else {
+        // Smooth procedural locomotion for static/unrigged Sketchfab GLB models (animationCount: 0)
         currentState = state;
+        const speed = state === 'sprint' ? 14 : state === 'run' ? 10 : state === 'walk' ? 6.5 : 2.1;
+        procPhase += dt * speed;
+        const targetBob =
+          state === 'sprint'
+            ? Math.abs(Math.sin(procPhase)) * 0.095
+            : state === 'run'
+              ? Math.abs(Math.sin(procPhase)) * 0.068
+              : state === 'walk'
+                ? Math.abs(Math.sin(procPhase)) * 0.04
+                : state === 'jump'
+                  ? 0.05
+                  : Math.sin(procPhase) * 0.012;
+        const targetPitch =
+          state === 'sprint'
+            ? 0.14
+            : state === 'run'
+              ? 0.09
+              : state === 'walk'
+                ? 0.04
+                : state === 'jump'
+                  ? -0.08
+                  : 0;
+        const targetRoll =
+          state === 'sprint' || state === 'run' || state === 'walk'
+            ? Math.sin(procPhase) * (state === 'sprint' ? 0.05 : 0.03)
+            : 0;
+        motionPivot.position.y = THREE.MathUtils.damp(motionPivot.position.y, targetBob, 14, dt);
+        motionPivot.rotation.x = THREE.MathUtils.damp(motionPivot.rotation.x, targetPitch, 10, dt);
+        motionPivot.rotation.z = THREE.MathUtils.damp(motionPivot.rotation.z, targetRoll, 10, dt);
       }
-      mixer.update(dt);
     },
     dispose() {
       mixer.stopAllAction();
+      const disposedTextures = new Set<THREE.Texture>();
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           mesh.geometry?.dispose();
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          mats.forEach((m) => m?.dispose?.());
+          mats.forEach((m) => {
+            if (!m) return;
+            for (const val of Object.values(m)) {
+              if (val && (val as THREE.Texture).isTexture && !disposedTextures.has(val as THREE.Texture)) {
+                disposedTextures.add(val as THREE.Texture);
+                (val as THREE.Texture).dispose();
+              }
+            }
+            m.dispose?.();
+          });
         }
       });
     },

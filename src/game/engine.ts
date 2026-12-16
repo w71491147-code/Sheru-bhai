@@ -20,7 +20,14 @@ import {
   SheruCharacterRig,
   VehicleRig,
 } from './models';
-import { loadSaveData, persistSaveData, resetSaveData } from './storage';
+import {
+  clearCustomGlbModel,
+  loadCustomGlbModel,
+  loadSaveData,
+  persistSaveData,
+  resetSaveData,
+  saveCustomGlbModel,
+} from './storage';
 import { createProceduralTextures, ProceduralTextureSet } from './textures';
 import {
   ActiveMissionState,
@@ -646,6 +653,7 @@ export class SheruGameEngine {
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLostBound);
 
     this.emitHud();
+    void this.restoreOrAutoLoadCustomCharacter();
     this.startLoop();
   }
 
@@ -1612,28 +1620,80 @@ export class SheruGameEngine {
     this.emitHud();
   }
 
-  public async loadCustomCharacterFromFile(file: File): Promise<void> {
-    const url = URL.createObjectURL(file);
+  private async applyCustomCharacterFromBuffer(
+    buffer: ArrayBuffer,
+    displayName: string,
+    announce: boolean,
+  ): Promise<boolean> {
+    const blob = new Blob([buffer], { type: 'model/gltf-binary' });
+    const url = URL.createObjectURL(blob);
     try {
-      this.showToast(`Loading 3D GLB model: ${file.name}...`, 'gold');
-      this.emitHud();
       const actor = await loadCustomGltfCharacter(url);
+      if (this.disposed) {
+        actor.dispose();
+        return false;
+      }
       if (this.customGltfActor) {
         this.sheru.group.remove(this.customGltfActor.root);
         this.customGltfActor.dispose();
       }
       this.customGltfActor = actor;
-      this.customModelName = file.name.replace(/\.(glb|gltf)$/i, '');
+      this.customModelName = displayName;
       this.sheru.bodyRoot.visible = false;
       this.sheru.group.add(actor.root);
-      this.spawnBurst(this.playerX, this.playerY + 1.2, this.playerZ, 0x38bdf8, 18);
-      this.showToast(`Equipped 3D GLB Character: ${this.customModelName}!`, 'green');
+      if (announce) {
+        this.spawnBurst(this.playerX, this.playerY + 1.2, this.playerZ, 0x38bdf8, 18);
+        this.showToast(`Equipped 3D GLB Character: ${this.customModelName}!`, 'green');
+      }
       this.emitHud();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  private async restoreOrAutoLoadCustomCharacter(): Promise<void> {
+    const saved = await loadCustomGlbModel();
+    if (this.disposed) return;
+    if (saved?.data) {
+      const ok = await this.applyCustomCharacterFromBuffer(saved.data, saved.name, false);
+      if (ok) return;
+    }
+
+    // Also auto-load bundled /models/sheru_bhai.glb if placed inside public/models/
+    try {
+      const res = await fetch('/models/sheru_bhai.glb');
+      if (!res.ok || this.disposed) return;
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 12 || this.disposed) return;
+      const magic = new Uint8Array(buf, 0, 4);
+      const isGlb = magic[0] === 0x67 && magic[1] === 0x6c && magic[2] === 0x54 && magic[3] === 0x46;
+      const isGltfJson = magic[0] === 0x7b;
+      if (!isGlb && !isGltfJson) return;
+      await this.applyCustomCharacterFromBuffer(buf, 'Sheru Bhai', false);
+    } catch {
+      // No bundled sheru_bhai.glb present; keep default procedural character
+    }
+  }
+
+  public async loadCustomCharacterFromFile(file: File): Promise<void> {
+    try {
+      this.showToast(`Loading 3D GLB model: ${file.name}...`, 'gold');
+      this.emitHud();
+      const buffer = await file.arrayBuffer();
+      const cleanName = file.name.replace(/\.(glb|gltf)$/i, '');
+      const ok = await this.applyCustomCharacterFromBuffer(buffer, cleanName, true);
+      if (!ok) {
+        this.showToast('Could not parse GLB/GLTF model. Please select a valid .glb humanoid file.', 'red');
+        this.emitHud();
+        return;
+      }
+      await saveCustomGlbModel(cleanName, buffer);
     } catch {
       this.showToast('Could not parse GLB/GLTF model. Please select a valid .glb humanoid file.', 'red');
       this.emitHud();
-    } finally {
-      URL.revokeObjectURL(url);
     }
   }
 
@@ -1645,6 +1705,7 @@ export class SheruGameEngine {
     }
     this.customModelName = null;
     this.sheru.bodyRoot.visible = true;
+    void clearCustomGlbModel();
     this.showToast('Restored default realistic Sheru Bhai 3D character.', 'gold');
     this.emitHud();
   }
