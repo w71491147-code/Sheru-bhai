@@ -16,6 +16,8 @@ export const POLICE_THANA_POS = { x: 96, z: 22 };
 export const GAON_VILLAGE_POS = { x: 68, z: -138 };
 export const RESIDENTIAL_EAST_POS = { x: 96, z: 98 };
 export const RESIDENTIAL_WEST_POS = { x: -96, z: -34 };
+export const PETROL_PUMP_POS = { x: 94, z: 45 };
+export const SHOP_ROW_POS = { x: -94, z: 47 };
 
 export interface IndianDistrictRefs {
   cullGroups: Array<{ group: THREE.Object3D; x: number; z: number; maxDist: number }>;
@@ -605,10 +607,339 @@ export function buildIndianDistricts(
     radius: 4.8,
   });
 
+  // =========================================================================
+  // 5. SHERU PETROLEUM — INDIAN HIGHWAY PETROL PUMP (94, 45)
+  // =========================================================================
+  const petrolGroup = new THREE.Group();
+  const ppY = Math.max(0, leonidaDrivableHeightAt(PETROL_PUMP_POS.x, PETROL_PUMP_POS.z));
+  petrolGroup.position.set(PETROL_PUMP_POS.x, ppY, PETROL_PUMP_POS.z);
+
+  const concretePadMat = new THREE.MeshStandardMaterial({
+    map: textures.sidewalk,
+    color: 0xb6b2aa,
+    roughness: 0.78,
+    metalness: 0.06,
+  });
+  const canopyNavyMat = new THREE.MeshStandardMaterial({ color: 0x0f2d6b, roughness: 0.35, metalness: 0.4 });
+  const canopySaffronMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.36, metalness: 0.25 });
+  const canopyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42, metalness: 0.1 });
+  const pumpRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.34, metalness: 0.42 });
+  const canopyGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8e7,
+    emissive: 0xffe4b5,
+    emissiveIntensity: 1.15,
+    roughness: 0.2,
+  });
+
+  // Drive-through concrete forecourt slab
+  const forecourt = new THREE.Mesh(new THREE.BoxGeometry(22, 0.2, 16), concretePadMat);
+  forecourt.position.y = 0.08;
+  forecourt.receiveShadow = true;
+  petrolGroup.add(forecourt);
+
+  // Elevated Indian Petrol Pump Canopy (height 5.6m clearance for SUVs & cars)
+  const canopyDeck = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.75, 11.0), canopyWhiteMat);
+  canopyDeck.position.set(0, 5.7, 1.4);
+  canopyDeck.castShadow = true;
+  const fasciaTop = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.42, 11.4), canopySaffronMat);
+  fasciaTop.position.set(0, 6.18, 1.4);
+  const fasciaBot = new THREE.Mesh(new THREE.BoxGeometry(18.0, 0.38, 11.4), canopyNavyMat);
+  fasciaBot.position.set(0, 5.5, 1.4);
+  petrolGroup.add(canopyDeck, fasciaTop, fasciaBot);
+
+  // Illuminated Canopy Fascia Brand Signs (Front facing Expressway +Z and West facing Avenue -X)
+  const petrolSignTex = makeSignTexture('SHERU PETROLEUM', 'PETROL · DIESEL · FREE AIR · NITRO', '#0f2d6b', '#f97316', '#ffffff');
+  const petrolSignMat = new THREE.MeshStandardMaterial({
+    map: petrolSignTex,
+    emissive: 0xffffff,
+    emissiveMap: petrolSignTex,
+    emissiveIntensity: 0.42,
+    roughness: 0.35,
+  });
+  const frontFasciaSign = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 1.15), petrolSignMat);
+  frontFasciaSign.position.set(0, 5.85, 7.16);
+  const westFasciaSign = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 1.15), petrolSignMat);
+  westFasciaSign.rotation.y = -Math.PI / 2;
+  westFasciaSign.position.set(-9.06, 5.85, 1.4);
+  petrolGroup.add(frontFasciaSign, westFasciaSign);
+
+  // 4 Underside LED Canopy Light Panels
+  [-4.4, 4.4].forEach((lx) => {
+    [-1.4, 4.2].forEach((lz) => {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.2), canopyGlowMat);
+      panel.position.set(lx, 5.28, lz);
+      petrolGroup.add(panel);
+    });
+  });
+
+  // 2 Fuel Dispenser Islands with 4 Canopy Columns & 4 Digital Fuel Pumps
+  [-4.2, 4.2].forEach((ix) => {
+    const island = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 7.8), concretePadMat);
+    island.position.set(ix, 0.24, 1.4);
+    island.receiveShadow = true;
+    petrolGroup.add(island);
+
+    [-2.8, 2.8].forEach((pz) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 5.3, 12), canopyWhiteMat);
+      col.position.set(ix, 2.85, 1.4 + pz);
+      col.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.7, 12), canopySaffronMat);
+      stripe.position.set(ix, 1.2, 1.4 + pz);
+      petrolGroup.add(col, stripe);
+    });
+
+    // Twin Fuel Dispenser Machines on each island
+    [-1.1, 1.1].forEach((dz) => {
+      const pump = new THREE.Group();
+      pump.position.set(ix, 0.4, 1.4 + dz);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.95, 0.68), pumpRedMat);
+      body.position.y = 0.98;
+      body.castShadow = true;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.45, 0.72), canopyNavyMat);
+      head.position.y = 1.98;
+      const screenMat = new THREE.MeshStandardMaterial({
+        color: 0x052e16,
+        emissive: 0x22c55e,
+        emissiveIntensity: 0.75,
+      });
+      const screenF = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.32), screenMat);
+      screenF.position.set(0, 1.42, 0.35);
+      const screenB = screenF.clone();
+      screenB.rotation.y = Math.PI;
+      screenB.position.z = -0.35;
+      const hose = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 6, 12, Math.PI), darkMetalMat);
+      hose.position.set(0.5, 1.1, 0);
+      hose.rotation.z = -Math.PI / 2;
+      pump.add(body, head, screenF, screenB, hose);
+      petrolGroup.add(pump);
+    });
+
+    colliders.push({
+      minX: PETROL_PUMP_POS.x + ix - 0.9,
+      maxX: PETROL_PUMP_POS.x + ix + 0.9,
+      minZ: PETROL_PUMP_POS.z + 1.4 - 3.9,
+      maxZ: PETROL_PUMP_POS.z + 1.4 + 3.9,
+      height: 5.8,
+    });
+  });
+
+  // Back Convenience Office ("SHERU EXPRESS MART & AIR/NITRO")
+  const officeBody = new THREE.Mesh(new THREE.BoxGeometry(13.0, 4.0, 4.4), creamPlasterMat);
+  officeBody.position.set(0, 2.1, -5.8);
+  officeBody.castShadow = true;
+  officeBody.receiveShadow = true;
+  const officeTrim = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.5, 4.8), canopySaffronMat);
+  officeTrim.position.set(0, 4.15, -5.8);
+  const officeGlass = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.3, 0.16), glassMat);
+  officeGlass.position.set(0, 1.75, -3.55);
+  petrolGroup.add(officeBody, officeTrim, officeGlass);
+
+  colliders.push({
+    minX: PETROL_PUMP_POS.x - 6.7,
+    maxX: PETROL_PUMP_POS.x + 6.7,
+    minZ: PETROL_PUMP_POS.z - 8.2,
+    maxZ: PETROL_PUMP_POS.z - 3.5,
+    height: 4.5,
+  });
+
+  // Tall Roadside Price Totem Pylon (PETROL ₹96.72 / DIESEL ₹89.62)
+  const totemTex = makeSignTexture('PETROL ₹96.72', 'DIESEL ₹89.62 · CNG ₹76.50', '#0a1f44', '#22c55e', '#facc15');
+  const totemPost = new THREE.Mesh(new THREE.BoxGeometry(0.42, 7.6, 0.42), canopyNavyMat);
+  totemPost.position.set(-9.8, 3.8, 6.4);
+  totemPost.castShadow = true;
+  const totemBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 2.2, 0.36),
+    new THREE.MeshStandardMaterial({
+      map: totemTex,
+      emissive: 0xffffff,
+      emissiveMap: totemTex,
+      emissiveIntensity: 0.48,
+      roughness: 0.35,
+    }),
+  );
+  totemBoard.position.set(-9.8, 6.2, 6.4);
+  petrolGroup.add(totemPost, totemBoard);
+
+  // Glowing refuel ring in center drive-through lane
+  const refuelRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.5, 1.95, 24),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide }),
+  );
+  refuelRing.rotation.x = -Math.PI / 2;
+  refuelRing.position.set(0, 0.22, 1.4);
+  petrolGroup.add(refuelRing);
+
+  scene.add(petrolGroup);
+  cullGroups.push({ group: petrolGroup, x: PETROL_PUMP_POS.x, z: PETROL_PUMP_POS.z, maxDist: 260 });
+
+  interactables.push({
+    id: 'petrol_pump',
+    label: 'Sheru Petroleum (Full Fuel + Nitro + Repair & Refresh)',
+    x: PETROL_PUMP_POS.x,
+    y: ppY + 0.2,
+    z: PETROL_PUMP_POS.z + 1.4,
+    radius: 5.5,
+  });
+
+  // =========================================================================
+  // 6. INDIAN ROADSIDE SHOP ROW — KIRANA, BAKERY, CHAI TAPRI & AUTO SPARES (-94, 47)
+  // =========================================================================
+  const shopRowGroup = new THREE.Group();
+  const srY = Math.max(0, leonidaDrivableHeightAt(SHOP_ROW_POS.x, SHOP_ROW_POS.z));
+  shopRowGroup.position.set(SHOP_ROW_POS.x, srY, SHOP_ROW_POS.z);
+
+  const shopPlinth = new THREE.Mesh(new THREE.BoxGeometry(27, 0.3, 10.5), concretePadMat);
+  shopPlinth.position.y = 0.15;
+  shopPlinth.receiveShadow = true;
+  shopRowGroup.add(shopPlinth);
+
+  const shopDefs: Array<{
+    dx: number;
+    title: string;
+    sub: string;
+    wallHex: number;
+    awningHex: number;
+    signBg: string;
+    signAccent: string;
+  }> = [
+    { dx: -9.6, title: 'SHARMA KIRANA', sub: 'GROCERIES · ATTA · MASALE', wallHex: 0xf3e4c8, awningHex: 0x0f766e, signBg: '#134e4a', signAccent: '#fbbf24' },
+    { dx: -3.2, title: 'BOMBAY BAKERY', sub: 'FRESH PAV · BISCUITS · CAKE', wallHex: 0xf5d7d0, awningHex: 0xb91c1c, signBg: '#7f1d1d', signAccent: '#fde047' },
+    { dx: 3.2, title: 'CHAI TAPRI', sub: 'KULHAD CHAI · SAMOSA · BUN MASKA', wallHex: 0xf2dfc0, awningHex: 0xd97706, signBg: '#78350f', signAccent: '#fef08a' },
+    { dx: 9.6, title: 'ROYAL AUTO SPARES', sub: 'BIKE PARTS · TYRES · ENGINE OIL', wallHex: 0xdbe4ef, awningHex: 0x1d4ed8, signBg: '#1e3a8a', signAccent: '#38bdf8' },
+  ];
+
+  const shutterMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.55 });
+  const warmTubeMat = new THREE.MeshStandardMaterial({
+    color: 0xfff7d6,
+    emissive: 0xffd166,
+    emissiveIntensity: 1.0,
+  });
+
+  shopDefs.forEach((sd) => {
+    const unit = new THREE.Group();
+    unit.position.set(sd.dx, 0.3, 0);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: sd.wallHex,
+      bumpMap: textures.terrainDetail,
+      bumpScale: 0.02,
+      roughness: 0.85,
+    });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(6.1, 4.4, 7.6), wallMat);
+    box.position.y = 2.2;
+    box.castShadow = true;
+    box.receiveShadow = true;
+
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.75, 7.8), sandstoneMat);
+    parapet.position.y = 4.75;
+
+    // Half-open shop shutter & warm storefront interior window facing South (+Z toward z = 64 highway)
+    const shutterTop = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.0, 0.16), shutterMat);
+    shutterTop.position.set(0, 2.75, 3.82);
+    const shopWindow = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.9, 0.12), glassMat);
+    shopWindow.position.set(0, 1.3, 3.78);
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 0.85), woodMat);
+    counter.position.set(0, 0.45, 4.25);
+
+    // Sloped corrugated storefront awning + warm fluorescent tube light
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(6.0, 0.14, 2.2),
+      new THREE.MeshStandardMaterial({ color: sd.awningHex, roughness: 0.72 }),
+    );
+    awning.position.set(0, 3.35, 4.7);
+    awning.rotation.x = 0.22;
+    awning.castShadow = true;
+
+    const tube = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.1, 0.12), warmTubeMat);
+    tube.position.set(0, 3.15, 4.05);
+
+    const sTex = makeSignTexture(sd.title, sd.sub, sd.signBg, sd.signAccent, '#ffffff');
+    const sBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 1.15, 0.22),
+      new THREE.MeshStandardMaterial({
+        map: sTex,
+        emissive: 0xffffff,
+        emissiveMap: sTex,
+        emissiveIntensity: 0.28,
+        roughness: 0.45,
+      }),
+    );
+    sBoard.position.set(0, 4.18, 3.92);
+
+    unit.add(box, parapet, shutterTop, shopWindow, counter, awning, tube, sBoard);
+    shopRowGroup.add(unit);
+  });
+
+  // Shade tree flanking the shop row
+  const shopTree = createShadeTree(1.12, false);
+  shopTree.position.set(-15.2, 0, 2.2);
+  shopRowGroup.add(shopTree);
+
+  scene.add(shopRowGroup);
+  cullGroups.push({ group: shopRowGroup, x: SHOP_ROW_POS.x, z: SHOP_ROW_POS.z, maxDist: 250 });
+
+  colliders.push({
+    minX: SHOP_ROW_POS.x - 13.0,
+    maxX: SHOP_ROW_POS.x + 13.0,
+    minZ: SHOP_ROW_POS.z - 4.2,
+    maxZ: SHOP_ROW_POS.z + 4.4,
+    height: 5.4,
+  });
+
+  // =========================================================================
+  // 7. NATIONAL HIGHWAY OVERHEAD GANTRIES (NH-48 / SHERU EXPRESSWAY SIGNAGE)
+  // =========================================================================
+  const gantrySteelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.38, metalness: 0.78 });
+  const buildHighwayGantry = (gx: number, gz: number, rotY: number, title: string, subtitle: string) => {
+    const gg = new THREE.Group();
+    const gy = Math.max(0, leonidaDrivableHeightAt(gx, gz));
+    gg.position.set(gx, gy, gz);
+    gg.rotation.y = rotY;
+
+    // Two roadside truss legs safely on the outer sidewalks (±8.4m from road center)
+    [-8.4, 8.4].forEach((lx) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 8.2, 10), gantrySteelMat);
+      leg.position.set(lx, 4.1, 0);
+      leg.castShadow = true;
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.7, 0.95), concretePadMat);
+      plinth.position.set(lx, 0.35, 0);
+      gg.add(leg, plinth);
+    });
+
+    // Overhead double truss beam (7.4m road clearance)
+    const beamTop = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.32, 0.42), gantrySteelMat);
+    beamTop.position.set(0, 8.05, 0);
+    const beamBot = new THREE.Mesh(new THREE.BoxGeometry(17.6, 0.28, 0.42), gantrySteelMat);
+    beamBot.position.set(0, 7.25, 0);
+    gg.add(beamTop, beamBot);
+
+    const gTex = makeSignTexture(title, subtitle, '#0b5e36', '#ffffff', '#ffffff');
+    const gBoardMat = new THREE.MeshStandardMaterial({
+      map: gTex,
+      emissive: 0xffffff,
+      emissiveMap: gTex,
+      emissiveIntensity: 0.22,
+      roughness: 0.42,
+    });
+    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.25, 0.26), gBoardMat);
+    signBoard.position.set(0, 7.75, 0);
+    gg.add(signBoard);
+
+    scene.add(gg);
+    cullGroups.push({ group: gg, x: gx, z: gz, maxDist: 280 });
+  };
+
+  buildHighwayGantry(0, -14, 0, 'NH-48 · SHERU NAGAR', '↑ ROYAL HILL & GAON VILLAGE  ·  ↓ DOWNTOWN & BEACH');
+  buildHighwayGantry(0, 84, 0, 'OCEAN DRIVE · KEYS HWY', '↑ DOWNTOWN  ·  ↓ MALIBU CLUB & LEONIDA KEYS');
+  buildHighwayGantry(-46, 64, Math.PI / 2, 'WEST EXPRESSWAY', '← BAZAAR CHOWK & AIRPORT  ·  → DOWNTOWN');
+  buildHighwayGantry(46, 64, Math.PI / 2, 'EAST EXPRESSWAY', '← SHERU PETROLEUM & THANA  ·  → PORT MARINA');
+
   const updateAnimations = (elapsed: number) => {
     const flash = Math.floor(elapsed * 5.5) % 2 === 0;
     thanaRedMat.emissiveIntensity = flash ? 1.8 : 0.15;
     thanaBlueMat.emissiveIntensity = flash ? 0.15 : 1.8;
+    const pulse = 0.85 + Math.sin(elapsed * 3.4) * 0.2;
+    refuelRing.scale.setScalar(pulse);
   };
 
   return { cullGroups, updateAnimations };

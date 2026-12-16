@@ -28,6 +28,7 @@ interface MapLocationEntry {
 
 const LEONIDA_LOCATIONS: MapLocationEntry[] = [
   { zone: 'bazaar', name: 'Bazaar Chowk Market', region: 'Indian Spice & Chai Plaza', x: -96, z: 22, accent: '#f97316' },
+  { zone: 'petrol_pump', name: 'Sheru Petroleum', region: 'NH-48 Fuel & Nitro Station', x: 94, z: 45, accent: '#fb923c' },
   { zone: 'police_thana', name: 'Sheru Nagar Police Thana', region: 'Central Police HQ', x: 96, z: 22, accent: '#3b82f6' },
   { zone: 'village', name: 'Gaon Village & Farms', region: 'Countryside & Terraces', x: 68, z: -138, accent: '#22c55e' },
   { zone: 'city', name: 'Downtown Sheru Nagar', region: 'Modern Skyline Core', x: 0, z: 32, accent: '#e879f9' },
@@ -326,7 +327,8 @@ export function ViceCityMapModal({
       drawDistrictLabel('GAON VILLAGE', 'FARMS & WELL', 68, -142, '#86efac');
       drawDistrictLabel('ROYAL HILL ESTATE', 'SHERU MANSION', 0, -78, '#fcd34d');
       drawDistrictLabel('DOWNTOWN SHERU NAGAR', 'MODERN SKYLINE', 0, 26, '#f8fafc');
-      drawDistrictLabel('POLICE THANA', 'CENTRAL HQ', 96, 22, '#60a5fa');
+      drawDistrictLabel('POLICE THANA', 'CENTRAL HQ', 96, 18, '#60a5fa');
+      drawDistrictLabel('SHERU PETROLEUM', 'FUEL & NITRO', 96, 48, '#fb923c');
       drawDistrictLabel('BAZAAR CHOWK', 'INDIAN MARKET', -96, 22, '#fdba74');
       drawDistrictLabel('OCEAN DRIVE', 'HOTELS & CLUBS', 0, 114, '#f9a8d4');
       drawDistrictLabel('VICE CITY INTL', 'AIRPORT · VCIA', -198, -18, '#67e8f9');
@@ -366,6 +368,7 @@ export function ViceCityMapModal({
         bazaar: { bg: '#f97316', fg: '#ffffff', text: 'M' },
         thana: { bg: '#2563eb', fg: '#ffffff', text: 'T' },
         village: { bg: '#22c55e', fg: '#052e16', text: 'V' },
+        petrol_pump: { bg: '#f97316', fg: '#0f172a', text: 'F' },
       };
 
       for (const m of markers) {

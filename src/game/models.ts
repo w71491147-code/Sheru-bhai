@@ -51,23 +51,109 @@ export interface NpcCharacterRig {
   hpBar?: THREE.Mesh;
 }
 
+export type GltfLocomotionState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump';
+
+export interface CustomGltfActor {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  actions: Partial<Record<GltfLocomotionState, THREE.AnimationAction>>;
+  currentState: GltfLocomotionState | null;
+  update: (dt: number, state: GltfLocomotionState) => void;
+  dispose: () => void;
+}
+
 /**
- * Optional runtime GLB/GLTF humanoid loader pipeline for swapping in external Mixamo / ReadyPlayerMe / Blender rigs.
- * Never called with unhosted URLs by default; game boots with the procedural articulated humanoid rig.
+ * Real GLB/GLTF 3D humanoid loader pipeline for user-supplied Mixamo / ReadyPlayerMe / Blender `.glb` characters.
+ * Auto-scales the model to realistic 1.82m human height, grounds feet at y=0, enables shadows,
+ * and binds AnimationMixer clips for Idle, Walk, Run, Sprint, and Jump with smooth cross-fades.
  */
-export async function loadCustomGltfCharacter(
-  url: string,
-): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
+export async function loadCustomGltfCharacter(url: string): Promise<CustomGltfActor> {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(url);
-  gltf.scene.traverse((obj) => {
+  const model = gltf.scene;
+  model.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     }
   });
-  return { scene: gltf.scene, animations: gltf.animations };
+
+  // Normalize height to 1.82m and ground feet cleanly on y = 0
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const scale = size.y > 0.05 ? 1.82 / size.y : 1;
+  model.scale.setScalar(scale);
+
+  const scaledBox = new THREE.Box3().setFromObject(model);
+  const scaledCenter = new THREE.Vector3();
+  scaledBox.getCenter(scaledCenter);
+  model.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+
+  const root = new THREE.Group();
+  root.add(model);
+
+  const mixer = new THREE.AnimationMixer(model);
+  const actions: Partial<Record<GltfLocomotionState, THREE.AnimationAction>> = {};
+  const clips = gltf.animations ?? [];
+  const findClip = (patterns: RegExp[]) =>
+    clips.find((c) => patterns.some((re) => re.test(c.name)));
+
+  const idleClip = findClip([/idle/i, /stand/i, /breath/i]) ?? clips[0];
+  const walkClip = findClip([/walk/i, /jog/i]) ?? idleClip;
+  const runClip = findClip([/run/i, /sprint/i]) ?? walkClip;
+  const sprintClip = findClip([/sprint/i, /fast/i, /run/i]) ?? runClip;
+  const jumpClip = findClip([/jump/i, /air/i, /fall/i]) ?? runClip;
+
+  if (idleClip) actions.idle = mixer.clipAction(idleClip);
+  if (walkClip) actions.walk = mixer.clipAction(walkClip);
+  if (runClip) actions.run = mixer.clipAction(runClip);
+  if (sprintClip) actions.sprint = mixer.clipAction(sprintClip);
+  if (jumpClip) actions.jump = mixer.clipAction(jumpClip);
+
+  let currentState: GltfLocomotionState | null = null;
+  if (actions.idle) {
+    actions.idle.play();
+    currentState = 'idle';
+  }
+
+  return {
+    root,
+    mixer,
+    actions,
+    currentState,
+    update(dt: number, state: GltfLocomotionState) {
+      if (state !== currentState) {
+        const nextAction = actions[state] ?? actions.idle;
+        const prevAction = currentState ? actions[currentState] : undefined;
+        if (nextAction && nextAction !== prevAction) {
+          nextAction.reset();
+          nextAction.setEffectiveTimeScale(state === 'sprint' && sprintClip === runClip ? 1.28 : 1.0);
+          nextAction.setEffectiveWeight(1);
+          nextAction.play();
+          if (prevAction) {
+            prevAction.crossFadeTo(nextAction, 0.18, true);
+          }
+        }
+        currentState = state;
+      }
+      mixer.update(dt);
+    },
+    dispose() {
+      mixer.stopAllAction();
+      model.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => m?.dispose?.());
+        }
+      });
+    },
+  };
 }
 
 export interface VehicleRig {
@@ -210,12 +296,16 @@ export function createSheruCharacter(textures: ProceduralTextureSet): SheruChara
   const bodyRoot = new THREE.Group();
   group.add(bodyRoot);
 
-  const skinMat = new THREE.MeshStandardMaterial({
+  const skinMat = new THREE.MeshPhysicalMaterial({
     color: 0xc98f63,
     bumpMap: textures.terrainDetail,
-    bumpScale: 0.008,
-    roughness: 0.64,
+    bumpScale: 0.006,
+    roughness: 0.56,
     metalness: 0.02,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.48,
+    sheen: 0.22,
+    sheenColor: new THREE.Color(0xffd7b5),
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: 0x161413,
@@ -503,29 +593,44 @@ export function createSheruCharacter(textures: ProceduralTextureSet): SheruChara
   jaw.scale.set(1.0, 1.0, 0.92);
   jaw.position.set(0, -0.09, 0.038);
 
-  // Facial features: nose bridge, ears, brows, eyes
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.075, 6), skinMat);
+  // Facial features: nose bridge, sculpted lips, cheekbones, ears, eyelids, irises, pupils & eye glint
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.075, 8), skinMat);
   nose.rotation.x = Math.PI * 0.42;
-  nose.position.set(0, -0.01, 0.185);
+  nose.position.set(0, -0.008, 0.184);
 
-  const earGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0x995a46, roughness: 0.48, metalness: 0.02 });
+  const upperLip = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.014, 0.024), lipMat);
+  upperLip.position.set(0, -0.072, 0.162);
+  const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.016, 0.024), lipMat);
+  lowerLip.position.set(0, -0.086, 0.158);
+
+  const earGeo = new THREE.SphereGeometry(0.036, 10, 8);
   const earL = new THREE.Mesh(earGeo, skinMat);
   earL.scale.set(0.55, 1.25, 0.8);
   earL.position.set(-0.168, 0.01, -0.005);
   const earR = earL.clone();
   earR.position.x = 0.168;
 
+  const pupilMat = new THREE.MeshStandardMaterial({ color: 0x070709, roughness: 0.08, metalness: 0.2 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   [-0.062, 0.062].forEach((ex) => {
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.018, 0.025), hairMat);
-    brow.position.set(ex, 0.068, 0.155);
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeWhiteMat);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.017, 0.024), hairMat);
+    brow.position.set(ex, 0.068, 0.156);
+    brow.rotation.z = ex < 0 ? 0.08 : -0.08;
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.01, 0.026), skinMat);
+    lid.position.set(ex, 0.048, 0.16);
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), eyeWhiteMat);
     sclera.position.set(ex, 0.034, 0.154);
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), irisMat);
-    iris.position.set(ex, 0.034, 0.17);
-    headGroup.add(brow, sclera, iris);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), irisMat);
+    iris.position.set(ex, 0.034, 0.169);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 6), pupilMat);
+    pupil.position.set(ex, 0.034, 0.177);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), glintMat);
+    glint.position.set(ex + 0.004, 0.038, 0.181);
+    headGroup.add(brow, lid, sclera, iris, pupil, glint);
   });
 
-  headGroup.add(cranium, jaw, nose, earL, earR);
+  headGroup.add(cranium, jaw, nose, upperLip, lowerLip, earL, earR);
 
   // SHERU BHAI SIGNATURE HAIR & GROOMED INDIAN ACTION-HERO BEARD
   const sheruHairGroup = new THREE.Group();

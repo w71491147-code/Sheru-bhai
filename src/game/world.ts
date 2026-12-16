@@ -45,9 +45,11 @@ import {
   BAZAAR_POS,
   buildIndianDistricts,
   GAON_VILLAGE_POS,
+  PETROL_PUMP_POS,
   POLICE_THANA_POS,
   RESIDENTIAL_EAST_POS,
   RESIDENTIAL_WEST_POS,
+  SHOP_ROW_POS,
 } from './indianDistricts';
 
 export interface BoxCollider {
@@ -138,6 +140,8 @@ export {
   BAZAAR_POS,
   POLICE_THANA_POS,
   GAON_VILLAGE_POS,
+  PETROL_PUMP_POS,
+  SHOP_ROW_POS,
 };
 
 export function groundHeightAt(x: number, z: number): number {
@@ -148,6 +152,8 @@ export function getZoneName(x: number, z: number): string {
   if (Math.hypot(x - PAY_AND_SPRAY_POS.x, z - PAY_AND_SPRAY_POS.z) < 12) return "Vice Pay 'n' Spray";
   if (Math.hypot(x - ARMORY_POS.x, z - ARMORY_POS.z) < 11) return 'Ammu-Nation · Armory';
   if (Math.hypot(x - BANK_POS.x, z - BANK_POS.z) < 12) return 'El Banco · Central Vault';
+  if (Math.hypot(x - PETROL_PUMP_POS.x, z - PETROL_PUMP_POS.z) < 16) return 'Sheru Petroleum · Fuel Station';
+  if (Math.hypot(x - SHOP_ROW_POS.x, z - SHOP_ROW_POS.z) < 16) return 'Sheru Nagar Market Shops';
   if (Math.hypot(x - BAZAAR_POS.x, z - BAZAAR_POS.z) < 22) return 'Bazaar Chowk · Market';
   if (Math.hypot(x - POLICE_THANA_POS.x, z - POLICE_THANA_POS.z) < 20) return 'Sheru Nagar Police Thana';
   if (Math.hypot(x - GAON_VILLAGE_POS.x, z - GAON_VILLAGE_POS.z) < 34) return 'Gaon Village & Farms';
@@ -333,8 +339,8 @@ export function buildSheruWorld(
   oceanMesh.position.set(0, -0.82, 110);
   scene.add(oceanMesh);
 
-  // 4. Asphalt Roads (with cracks & bump map) + Raised Concrete Sidewalks
-  const roadMaterials: THREE.MeshStandardMaterial[] = [];
+  // 4. Asphalt Roads (PBR clearcoat-ready wet asphalt with cracks & bump map) + Raised Concrete Sidewalks
+  const roadMaterials: THREE.MeshPhysicalMaterial[] = [];
   const makeRoadStrip = (w: number, len: number, x: number, z: number, rotY = 0) => {
     const repY = Math.max(1, Math.round(len / 18));
     const tex = textures.asphalt.clone();
@@ -344,12 +350,15 @@ export function buildSheruWorld(
     bump.needsUpdate = true;
     bump.repeat.set(1, repY);
 
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshPhysicalMaterial({
       map: tex,
       bumpMap: bump,
       bumpScale: 0.08,
-      roughness: 0.78,
+      roughness: 0.82,
       metalness: 0.08,
+      clearcoat: 0,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.72,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
@@ -399,12 +408,62 @@ export function buildSheruWorld(
   const driveTex = textures.asphalt.clone();
   driveTex.needsUpdate = true;
   driveTex.repeat.set(1, 3);
-  const driveMat = new THREE.MeshStandardMaterial({ map: driveTex, roughness: 0.76, metalness: 0.08 });
+  const driveMat = new THREE.MeshPhysicalMaterial({
+    map: driveTex,
+    roughness: 0.8,
+    metalness: 0.08,
+    clearcoat: 0,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 0.72,
+  });
   roadMaterials.push(driveMat);
   const driveMesh = new THREE.Mesh(driveGeo, driveMat);
   driveMesh.position.set(0, 0, -43);
   driveMesh.receiveShadow = true;
   scene.add(driveMesh);
+
+  // Reflective Wet-Weather Road Puddles (visible during Rain/Storm for realistic specular sheen)
+  const puddleGroup = new THREE.Group();
+  const puddleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1e293b,
+    roughness: 0.04,
+    metalness: 0.35,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    transparent: true,
+    opacity: 0.56,
+    envMapIntensity: 1.9,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const puddleCoords: Array<[number, number, number, number, number]> = [
+    [2.4, 18, 4.6, 8.2, 0.1],
+    [-2.8, 46, 5.2, 9.0, -0.15],
+    [1.8, 86, 4.8, 7.6, 0.2],
+    [-2.5, 114, 5.4, 8.5, -0.08],
+    [28, 62.2, 8.4, 4.2, 0.06],
+    [-34, 65.8, 7.8, 4.4, -0.1],
+    [76, 62.5, 7.2, 4.0, 0.12],
+    [-76, 65.5, 7.5, 4.2, -0.12],
+    [62.2, 24, 4.2, 8.0, 0.08],
+    [65.5, 88, 4.4, 7.4, -0.06],
+    [-62.4, 34, 4.5, 7.8, 0.14],
+    [26, 129.5, 7.6, 4.2, -0.08],
+    [-26, 126.5, 7.4, 4.0, 0.1],
+    [34, 1.8, 7.2, 4.0, 0.05],
+  ];
+  const puddleGeo = new THREE.CircleGeometry(1, 14);
+  puddleGeo.rotateX(-Math.PI / 2);
+  puddleCoords.forEach(([px, pz, sx, sz, rot]) => {
+    const p = new THREE.Mesh(puddleGeo, puddleMat);
+    p.position.set(px, 0.095, pz);
+    p.scale.set(sx * 0.5, 1, sz * 0.5);
+    p.rotation.y = rot;
+    puddleGroup.add(p);
+  });
+  puddleGroup.visible = false;
+  scene.add(puddleGroup);
 
   // 5. Sheru Bhai's Grand Royal Hill Mansion (Full Exterior + Explorable Walk-In Interiors!)
   const mansionY = groundHeightAt(0, -96);
@@ -806,7 +865,13 @@ export function buildSheruWorld(
       viceDistrict.neonTrimMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.85 : 0.48));
       leonidaRegions.neonTrimMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.82 : 0.46));
       viceDistrict.windowEmissiveMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.42 : 0.22));
-      roadMaterials.forEach((m) => (m.roughness = isStorm ? 0.28 : 0.8));
+      roadMaterials.forEach((m) => {
+        m.roughness = isStorm ? 0.16 : 0.82;
+        m.metalness = isStorm ? 0.22 : 0.08;
+        m.clearcoat = isStorm ? 0.94 : 0.0;
+        m.clearcoatRoughness = isStorm ? 0.06 : 0.14;
+        m.envMapIntensity = isStorm ? 1.65 : 0.72;
+      });
       oceanMat.color.setHex(isStorm ? 0x0b3c50 : 0x0c627a);
       updateSkyGradient(
         isStorm ? 0x1a2230 : 0x2c4a75,
@@ -831,7 +896,13 @@ export function buildSheruWorld(
       viceDistrict.neonTrimMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.72 : 0.14));
       leonidaRegions.neonTrimMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.72 : 0.14));
       viceDistrict.windowEmissiveMats.forEach((m) => (m.emissiveIntensity = isStorm ? 0.24 : 0.03));
-      roadMaterials.forEach((m) => (m.roughness = isStorm ? 0.3 : 0.86));
+      roadMaterials.forEach((m) => {
+        m.roughness = isStorm ? 0.18 : 0.86;
+        m.metalness = isStorm ? 0.2 : 0.06;
+        m.clearcoat = isStorm ? 0.92 : 0.0;
+        m.clearcoatRoughness = isStorm ? 0.07 : 0.14;
+        m.envMapIntensity = isStorm ? 1.55 : 0.68;
+      });
       oceanMat.color.setHex(isStorm ? 0x0d495e : 0x0e7391);
       updateSkyGradient(
         isStorm ? 0x243040 : 0x2569a8,
@@ -856,12 +927,19 @@ export function buildSheruWorld(
       viceDistrict.neonTrimMats.forEach((m) => (m.emissiveIntensity = 0.96));
       leonidaRegions.neonTrimMats.forEach((m) => (m.emissiveIntensity = 0.92));
       viceDistrict.windowEmissiveMats.forEach((m) => (m.emissiveIntensity = 0.68));
-      roadMaterials.forEach((m) => (m.roughness = isStorm ? 0.22 : 0.38));
+      roadMaterials.forEach((m) => {
+        m.roughness = isStorm ? 0.14 : 0.42;
+        m.metalness = isStorm ? 0.26 : 0.12;
+        m.clearcoat = isStorm ? 0.96 : 0.28;
+        m.clearcoatRoughness = isStorm ? 0.05 : 0.14;
+        m.envMapIntensity = isStorm ? 1.8 : 0.95;
+      });
       oceanMat.color.setHex(0x062033);
       updateSkyGradient(0x04070f, 0x0b1428, bgHex, 0xcbd5e1, false);
     }
     sunDisc.position.copy(sunOffset).normalize().multiplyScalar(590);
     rainMesh.visible = isStorm;
+    puddleGroup.visible = isStorm;
   };
 
   const updateSunFollow = (playerX: number, playerZ: number) => {

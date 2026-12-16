@@ -67,7 +67,8 @@ export interface InteractableSpot {
     | 'rob_diner'
     | 'bazaar_shop'
     | 'police_desk'
-    | 'village_elder';
+    | 'village_elder'
+    | 'petrol_pump';
   label: string;
   x: number;
   y: number;

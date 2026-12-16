@@ -1,0 +1,156 @@
+name: Build Android APK (Sheru Bhai)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK build variant'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      version_name:
+        description: 'App version name (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Sheru Bhai Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Build Production Web Game
+        run: npm run build
+
+      - name: Determine Version Metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          elif [[ -n "${{ inputs.version_name }}" ]]; then
+            VER="${{ inputs.version_name }}"
+          else
+            VER="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version_name=${VER}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Capacitor Android Project
+        env:
+          APK_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APK_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          node scripts/configure-android.mjs
+          npx cap sync android
+          chmod +x android/gradlew
+
+      - name: Accept Android SDK Licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Decode Release Keystore (if configured in GitHub Secrets)
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/release.keystore"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Assemble Debug APK (Instant Install)
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Assemble Signed Release APK (when requested or tagged with keystore)
+        if: |
+          steps.signing.outputs.has_keystore == 'true' &&
+          (inputs.build_type == 'release' || startsWith(github.ref, 'refs/tags/v'))
+        working-directory: android
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Collect Built APK Files
+        env:
+          VER: ${{ steps.meta.outputs.version_name }}
+        run: |
+          mkdir -p apk-output
+          if [ -f "android/app/build/outputs/apk/debug/app-debug.apk" ]; then
+            cp android/app/build/outputs/apk/debug/app-debug.apk \
+              "apk-output/SheruBhai-OpenWorld-v${VER}-debug.apk"
+          fi
+          if [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk \
+              "apk-output/SheruBhai-OpenWorld-v${VER}-release.apk"
+          fi
+          ls -lh apk-output
+
+      - name: Clean Up Keystore File
+        if: always()
+        run: rm -f "${{ github.workspace }}/release.keystore"
+
+      - name: Upload Downloadable APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SheruBhai-OpenWorld-v${{ steps.meta.outputs.version_name }}-APK
+          path: apk-output/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on Tag Push (v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Sheru Bhai: The Open World v${{ steps.meta.outputs.version_name }}"
+          body: |
+            Automated Android APK build for **SHERU BHAI: THE OPEN WORLD**.
+
+            ### How to Install on Android
+            1. Download the `.apk` file below on your Android phone.
+            2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
+            3. Launch **Sheru Bhai: The Open World** in fullscreen landscape mode!
+          files: apk-output/*.apk

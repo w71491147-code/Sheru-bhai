@@ -1,0 +1,14 @@
+{
+  "appId": "com.sherubhai.openworld",
+  "appName": "Sheru Bhai: The Open World",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0b0d12",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

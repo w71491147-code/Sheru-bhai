@@ -254,7 +254,8 @@ export function Minimap({
         m.kind === 'armored' ||
         m.kind === 'bazaar' ||
         m.kind === 'thana' ||
-        m.kind === 'village'
+        m.kind === 'village' ||
+        m.kind === 'petrol_pump'
       ) {
         const styleMap: Record<string, [string, string, string]> = {
           garage: ['#10b981', '#052e16', 'G'],
@@ -271,6 +272,7 @@ export function Minimap({
           bazaar: ['#f97316', '#ffffff', 'M'],
           thana: ['#2563eb', '#ffffff', 'T'],
           village: ['#22c55e', '#052e16', 'V'],
+          petrol_pump: ['#f97316', '#0f172a', 'F'],
         };
         const [bg, fg, ch] = styleMap[m.kind];
         ctx.fillStyle = bg;

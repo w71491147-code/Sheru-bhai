@@ -62,7 +62,8 @@ export type TeleportZone =
   | 'grassrivers'
   | 'bazaar'
   | 'police_thana'
-  | 'village';
+  | 'village'
+  | 'petrol_pump';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -209,7 +210,8 @@ export interface MinimapMarker {
     | 'enemy'
     | 'bazaar'
     | 'thana'
-    | 'village';
+    | 'village'
+    | 'petrol_pump';
   label?: string;
 }
 
@@ -243,6 +245,8 @@ export interface SaveData {
   bestStuntAir: number;
   timeOfDay: TimeOfDay;
   graphicsQuality?: GraphicsQuality;
+  cameraSensitivity?: number;
+  autoTimeCycle?: boolean;
 }
 
 export interface NearbyInteraction {
@@ -256,7 +260,8 @@ export interface NearbyInteraction {
     | 'rob_diner'
     | 'bazaar_shop'
     | 'police_desk'
-    | 'village_elder';
+    | 'village_elder'
+    | 'petrol_pump';
   label: string;
 }
 
@@ -321,6 +326,9 @@ export interface GameHudSnapshot {
   handlingUpgradeLevel: number;
   completedMissions: string[];
   timeOfDay: TimeOfDay;
+  autoTimeCycle: boolean;
+  cameraSensitivity: number;
+  customModelName: string | null;
   weather: WeatherMode;
   activeProtagonist: ProtagonistId;
   focusPct: number;
@@ -729,6 +737,23 @@ export const MISSIONS: MissionDef[] = [
       { x: -64, y: 0, z: 96 },
       { x: 32, y: 0, z: 0 },
       { x: 0, y: 0, z: -72 },
+    ],
+  },
+  {
+    id: 'petrol_bazaar_run',
+    title: 'Sheru Nagar Petrol & Bazaar Run',
+    subtitle: 'Tour 6 Indian landmarks: Royal Hill, Sheru Petroleum, Police Thana, Bazaar Chowk & Gaon Village.',
+    reward: 135000,
+    timeLimit: 105,
+    kind: 'royal_delivery',
+    recommendedVehicle: 'supercar',
+    points: [
+      { x: 0, y: 0, z: 0 },
+      { x: 64, y: 0, z: 64 },
+      { x: 94, y: 0, z: 54 },
+      { x: 82, y: 0, z: 22 },
+      { x: -80, y: 0, z: 32 },
+      { x: 68, y: 0, z: -124 },
     ],
   },
 ];

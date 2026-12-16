@@ -11,6 +11,9 @@ import {
   createPoliceChopper,
   createSheruCharacter,
   createVehicleModel,
+  CustomGltfActor,
+  GltfLocomotionState,
+  loadCustomGltfCharacter,
   NpcCharacterRig,
   PoliceCarRig,
   PoliceChopperRig,
@@ -68,6 +71,7 @@ import {
   MALIBU_CLUB_POS,
   OCEAN_VIEW_POS,
   PAY_AND_SPRAY_POS,
+  PETROL_PUMP_POS,
   POLICE_THANA_POS,
   PORT_POS,
   WorldRefs,
@@ -298,6 +302,7 @@ export class SheruGameEngine {
   private playerZ = -70;
   private playerVy = 0;
   private playerHeading = 0;
+  private prevPlayerHeading = 0;
   private playerSpeed = 0;
   private health = 100;
   private armor = 100;
@@ -309,6 +314,9 @@ export class SheruGameEngine {
   private bazaarCooldown = 0;
   private villageCooldown = 0;
   private npcTipCooldown = 0;
+  private petrolCooldown = 0;
+  private customGltfActor: CustomGltfActor | null = null;
+  private customModelName: string | null = null;
 
   // Weapons, combat & aiming
   private activeWeapon: WeaponId = 'fists';
@@ -458,9 +466,12 @@ export class SheruGameEngine {
   private clubCutCooldown = 0;
   private hotelBonusCooldown = 0;
 
-  // Camera orbit (mouse & right-side touch drag)
+  // Camera orbit (mouse & right-side touch drag) + Dynamic Time Cycle
   private camYawOffset = 0;
   private camPitchOffset = 0;
+  private cameraSensitivity = 1.0;
+  private autoTimeCycle = false;
+  private autoCycleTimer = 0;
   private dragPointerId: number | null = null;
   private pointerDownX = 0;
   private pointerDownY = 0;
@@ -532,6 +543,8 @@ export class SheruGameEngine {
     this.world.applyTimeOfDay(this.save.timeOfDay);
     this.world.applyMansionLevel(this.save.mansionLevel);
     this.graphicsQuality = this.save.graphicsQuality ?? 'high';
+    this.cameraSensitivity = this.save.cameraSensitivity ?? 1.0;
+    this.autoTimeCycle = Boolean(this.save.autoTimeCycle);
     this.applyGraphicsPreset(this.graphicsQuality, false);
 
     this.sheru = createSheruCharacter(this.textures);
@@ -1456,6 +1469,28 @@ export class SheruGameEngine {
       return true;
     }
 
+    if (spot.id === 'petrol_pump') {
+      this.health = 100;
+      this.stamina = 100;
+      this.nitro = 100;
+      for (const v of this.vehicles) {
+        if (!v.destroyed && Math.hypot(v.x - PETROL_PUMP_POS.x, v.z - PETROL_PUMP_POS.z) < 22) {
+          v.hp = 100;
+        }
+      }
+      this.audio.playCashPickup();
+      this.spawnBurst(spot.x, spot.y + 1.4, spot.z, 0xf97316, 18);
+      this.npcDialogue = {
+        speaker: 'Raju Attendant',
+        role: 'Sheru Petroleum · NH-48 Fuel Station',
+        text: 'Tank full, Nitro 100%, tyres checked, Sheru Bhai! Drive right under the canopy anytime for instant pit service.',
+      };
+      this.npcDialogueTimer = 6.0;
+      this.showToast('Sheru Petroleum: Full Fuel, 100% Nitro, Vehicle Service & Full Stamina!', 'green');
+      this.emitHud();
+      return true;
+    }
+
     return false;
   }
 
@@ -1554,6 +1589,63 @@ export class SheruGameEngine {
     this.save.timeOfDay = mode;
     this.world.applyTimeOfDay(mode);
     persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public setAutoTimeCycle(enabled: boolean): void {
+    this.autoTimeCycle = enabled;
+    this.autoCycleTimer = 0;
+    this.save.autoTimeCycle = enabled;
+    persistSaveData(this.save);
+    this.showToast(
+      enabled ? 'Dynamic Day/Night Cycle: ON (auto-transitions sky)' : 'Dynamic Day/Night Cycle: OFF (manual time)',
+      'gold',
+    );
+    this.emitHud();
+  }
+
+  public setCameraSensitivity(value: number): void {
+    const clamped = Math.max(0.4, Math.min(2.2, Number(value) || 1.0));
+    this.cameraSensitivity = Math.round(clamped * 20) / 20;
+    this.save.cameraSensitivity = this.cameraSensitivity;
+    persistSaveData(this.save);
+    this.emitHud();
+  }
+
+  public async loadCustomCharacterFromFile(file: File): Promise<void> {
+    const url = URL.createObjectURL(file);
+    try {
+      this.showToast(`Loading 3D GLB model: ${file.name}...`, 'gold');
+      this.emitHud();
+      const actor = await loadCustomGltfCharacter(url);
+      if (this.customGltfActor) {
+        this.sheru.group.remove(this.customGltfActor.root);
+        this.customGltfActor.dispose();
+      }
+      this.customGltfActor = actor;
+      this.customModelName = file.name.replace(/\.(glb|gltf)$/i, '');
+      this.sheru.bodyRoot.visible = false;
+      this.sheru.group.add(actor.root);
+      this.spawnBurst(this.playerX, this.playerY + 1.2, this.playerZ, 0x38bdf8, 18);
+      this.showToast(`Equipped 3D GLB Character: ${this.customModelName}!`, 'green');
+      this.emitHud();
+    } catch {
+      this.showToast('Could not parse GLB/GLTF model. Please select a valid .glb humanoid file.', 'red');
+      this.emitHud();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  public resetCustomCharacter(): void {
+    if (this.customGltfActor) {
+      this.sheru.group.remove(this.customGltfActor.root);
+      this.customGltfActor.dispose();
+      this.customGltfActor = null;
+    }
+    this.customModelName = null;
+    this.sheru.bodyRoot.visible = true;
+    this.showToast('Restored default realistic Sheru Bhai 3D character.', 'gold');
     this.emitHud();
   }
 
@@ -1939,6 +2031,10 @@ export class SheruGameEngine {
     } else if (zone === 'village') {
       this.playerX = GAON_VILLAGE_POS.x;
       this.playerZ = GAON_VILLAGE_POS.z + 12;
+      this.playerHeading = Math.PI;
+    } else if (zone === 'petrol_pump') {
+      this.playerX = PETROL_PUMP_POS.x;
+      this.playerZ = PETROL_PUMP_POS.z + 8;
       this.playerHeading = Math.PI;
     } else if (zone === 'city') {
       this.playerX = 0;
@@ -3179,8 +3275,12 @@ export class SheruGameEngine {
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
     this.pointerMovedDist += Math.hypot(dx, dy);
-    this.camYawOffset -= dx * 0.006;
-    this.camPitchOffset = THREE.MathUtils.clamp(this.camPitchOffset + dy * 0.0045, -0.45, 0.55);
+    this.camYawOffset -= dx * 0.006 * this.cameraSensitivity;
+    this.camPitchOffset = THREE.MathUtils.clamp(
+      this.camPitchOffset + dy * 0.0045 * this.cameraSensitivity,
+      -0.45,
+      0.55,
+    );
   }
 
   private onPointerUp(e: PointerEvent): void {
@@ -3308,6 +3408,23 @@ export class SheruGameEngine {
     if (this.bazaarCooldown > 0) this.bazaarCooldown = Math.max(0, this.bazaarCooldown - dt);
     if (this.villageCooldown > 0) this.villageCooldown = Math.max(0, this.villageCooldown - dt);
     if (this.npcTipCooldown > 0) this.npcTipCooldown = Math.max(0, this.npcTipCooldown - dt);
+    if (this.petrolCooldown > 0) this.petrolCooldown = Math.max(0, this.petrolCooldown - dt);
+
+    // Optional Dynamic Day -> Sunset -> Night Auto-Cycle
+    if (this.autoTimeCycle && this.started) {
+      this.autoCycleTimer += dt;
+      if (this.autoCycleTimer >= 55) {
+        this.autoCycleTimer = 0;
+        const order: TimeOfDay[] = ['day', 'sunset', 'night'];
+        const next = order[(order.indexOf(this.save.timeOfDay) + 1) % order.length];
+        this.save.timeOfDay = next;
+        this.world.applyTimeOfDay(next);
+        this.showToast(
+          next === 'day' ? 'Morning Sun Rising Over Sheru Nagar' : next === 'sunset' ? 'Golden Sunset Across City Skyline' : 'Nightfall — City Lights & Reflections Active',
+          'gold',
+        );
+      }
+    }
     if (this.liquorRobCooldown > 0) this.liquorRobCooldown = Math.max(0, this.liquorRobCooldown - dt);
     if (this.dinerRobCooldown > 0) this.dinerRobCooldown = Math.max(0, this.dinerRobCooldown - dt);
     if (this.chaosCooldown > 0) this.chaosCooldown = Math.max(0, this.chaosCooldown - dt);
@@ -3777,6 +3894,13 @@ export class SheruGameEngine {
     this.sheru.group.position.set(this.playerX, this.playerY, this.playerZ);
     this.sheru.group.rotation.y = this.playerHeading;
 
+    const deltaHeading = Math.atan2(
+      Math.sin(this.playerHeading - this.prevPlayerHeading),
+      Math.cos(this.playerHeading - this.prevPlayerHeading),
+    );
+    const turnVel = THREE.MathUtils.clamp(deltaHeading / Math.max(dt, 0.008), -5, 5);
+    this.prevPlayerHeading = this.playerHeading;
+
     const speedMag = Math.abs(this.playerSpeed);
     const breathe = Math.sin(this.elapsed * 2.6) * 0.022;
     this.sheru.torsoGroup.position.y = 1.0 + breathe;
@@ -3786,6 +3910,14 @@ export class SheruGameEngine {
       10,
       dt,
     );
+    // Natural body turn-banking & head look-into-turn
+    const targetBank = speedMag > 0.6 ? THREE.MathUtils.clamp(-turnVel * 0.055, -0.18, 0.18) : 0;
+    this.sheru.torsoGroup.rotation.z = THREE.MathUtils.damp(this.sheru.torsoGroup.rotation.z, targetBank, 9, dt);
+    const targetHeadYaw =
+      speedMag > 0.5
+        ? THREE.MathUtils.clamp(turnVel * 0.16, -0.36, 0.36)
+        : Math.sin(this.elapsed * 0.85) * 0.16;
+    this.sheru.headGroup.rotation.y = THREE.MathUtils.damp(this.sheru.headGroup.rotation.y, targetHeadYaw, 7, dt);
 
     const holdingGun = this.activeWeapon === 'pistol' || this.activeWeapon === 'rifle' || this.activeWeapon === 'rpg';
 
@@ -3823,7 +3955,6 @@ export class SheruGameEngine {
       this.sheru.leftElbow.rotation.x = -0.55;
       this.sheru.rightElbow.rotation.x = holdingGun ? -0.15 : -0.55;
     } else if (speedMag > 0.45 || moveMag > 0.1) {
-      this.sheru.torsoGroup.rotation.y = THREE.MathUtils.damp(this.sheru.torsoGroup.rotation.y, 0, 10, dt);
       this.walkCycle += dt * Math.max(4, speedMag) * 1.1;
       const halfStep = Math.floor(this.walkCycle / Math.PI);
       if (halfStep !== this.lastFootstepHalf) {
@@ -3831,6 +3962,8 @@ export class SheruGameEngine {
         this.audio.playFootstep(isSprinting);
       }
       const swing = Math.sin(this.walkCycle) * (speedMag > 12 ? 0.88 : 0.64);
+      const shoulderTwist = holdingGun ? 0 : Math.sin(this.walkCycle) * (isSprinting ? -0.14 : -0.075);
+      this.sheru.torsoGroup.rotation.y = THREE.MathUtils.damp(this.sheru.torsoGroup.rotation.y, shoulderTwist, 12, dt);
       this.sheru.leftLeg.rotation.x = swing;
       this.sheru.rightLeg.rotation.x = -swing;
       this.sheru.leftKnee.rotation.x = Math.max(0, -swing) * (isSprinting ? 0.92 : 0.62);
@@ -3858,6 +3991,19 @@ export class SheruGameEngine {
       this.sheru.rightElbow.rotation.x = THREE.MathUtils.damp(this.sheru.rightElbow.rotation.x, holdingGun ? -0.12 : -0.14, 10, dt);
       this.sheru.rightArm.rotation.z = THREE.MathUtils.damp(this.sheru.rightArm.rotation.z, 0, 10, dt);
       this.sheru.headGroup.position.y = THREE.MathUtils.damp(this.sheru.headGroup.position.y, 0.92, 10, dt);
+    }
+
+    if (this.customGltfActor) {
+      const locoState: GltfLocomotionState = !grounded
+        ? 'jump'
+        : isSprinting
+          ? 'sprint'
+          : speedMag > 7.5
+            ? 'run'
+            : speedMag > 0.45
+              ? 'walk'
+              : 'idle';
+      this.customGltfActor.update(dt, locoState);
     }
 
     this.sheru.tail.rotation.z = Math.sin(this.elapsed * 3.5) * 0.2;
@@ -4019,6 +4165,21 @@ export class SheruGameEngine {
       const wx = v.x + off.x * cosH + off.z * sinH;
       const wz = v.z - off.x * sinH + off.z * cosH;
       this.spawnSmokePuff(wx, v.y + off.y, wz, drifting ? 0xe2e8f0 : 0x94a3b8, drifting ? 0.6 : 0.36);
+    }
+
+    // Drive-through Sheru Petroleum pit-stop refuel & repair under the canopy!
+    if (
+      this.petrolCooldown <= 0 &&
+      Math.hypot(v.x - PETROL_PUMP_POS.x, v.z - (PETROL_PUMP_POS.z + 1.4)) < 7.8 &&
+      Math.abs(v.speed) < 14
+    ) {
+      this.petrolCooldown = 14;
+      v.hp = 100;
+      this.nitro = 100;
+      this.health = 100;
+      this.audio.playCashPickup();
+      this.spawnBurst(v.x, v.y + 1.2, v.z, 0xf97316, 16);
+      this.showToast('Sheru Petroleum Pit Stop: Tank Full, 100% Nitro & Full Repair!', 'green');
     }
 
     v.rig.shadowPlane.position.y = Math.max(0.03, floorY - v.y + 0.03);
@@ -4843,6 +5004,7 @@ export class SheruGameEngine {
       { x: BAZAAR_POS.x, z: BAZAAR_POS.z, kind: 'bazaar', label: 'M' },
       { x: POLICE_THANA_POS.x, z: POLICE_THANA_POS.z, kind: 'thana', label: 'T' },
       { x: GAON_VILLAGE_POS.x, z: GAON_VILLAGE_POS.z, kind: 'village', label: 'V' },
+      { x: PETROL_PUMP_POS.x, z: PETROL_PUMP_POS.z, kind: 'petrol_pump', label: 'F' },
     ];
     if (this.waypoint) {
       markers.push({ x: this.waypoint.x, z: this.waypoint.z, kind: 'waypoint', label: 'GPS' });
@@ -4953,6 +5115,9 @@ export class SheruGameEngine {
       handlingUpgradeLevel: this.save.handlingUpgradeLevel,
       completedMissions: [...this.save.completedMissions],
       timeOfDay: this.save.timeOfDay,
+      autoTimeCycle: this.autoTimeCycle,
+      cameraSensitivity: this.cameraSensitivity,
+      customModelName: this.customModelName,
       weather: this.weather,
       activeProtagonist: this.activeProtagonist,
       focusPct: Math.round(this.focusEnergy),
@@ -4980,6 +5145,7 @@ export class SheruGameEngine {
     this.renderer.domElement.removeEventListener('wheel', this.handleWheelBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLostBound);
 
+    this.customGltfActor?.dispose();
     this.audio.dispose();
     this.textures.dispose();
     this.renderer.dispose();

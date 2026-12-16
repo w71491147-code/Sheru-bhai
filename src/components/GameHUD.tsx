@@ -9,10 +9,12 @@ import {
   Car,
   ChevronDown,
   ChevronsUp,
+  CloudRain,
   Compass,
   Crosshair,
   Crown,
   Flame,
+  Fuel,
   Gamepad2,
   Gem,
   LogOut,
@@ -30,8 +32,10 @@ import {
   Smartphone,
   Sparkles,
   Star,
+  Sun,
   Swords,
   Target,
+  Upload,
   Volume2,
   VolumeX,
   Wind,
@@ -52,11 +56,13 @@ import {
   RADIO_STATIONS,
   RIM_STYLES,
   RimStyleId,
+  TimeOfDay,
   UNDERGLOW_COLORS,
   UnderglowId,
   VEHICLE_CATALOG,
   WeaponId,
   WEAPONS,
+  WeatherMode,
 } from '../game/types';
 import { LeonidaPhoneModal } from './LeonidaPhoneModal';
 import { Minimap } from './Minimap';
@@ -173,6 +179,7 @@ export function GameHUD({ hud, engine }: GameHUDProps) {
       const id = hud.nearbyInteraction.id;
       const isMoney = id === 'rob_liquor' || id === 'rob_diner' || id === 'bank_vault';
       const isArmory = id === 'armory_rack';
+      const isFuel = id === 'petrol_pump';
       return {
         title: hud.nearbyInteraction.label,
         keyHint: 'F',
@@ -181,6 +188,8 @@ export function GameHUD({ hud, engine }: GameHUDProps) {
           <Banknote className="w-6 h-6" />
         ) : isArmory ? (
           <Shield className="w-6 h-6" />
+        ) : isFuel ? (
+          <Fuel className="w-6 h-6" />
         ) : (
           <Sparkles className="w-6 h-6" />
         ),
@@ -300,12 +309,23 @@ export function GameHUD({ hud, engine }: GameHUDProps) {
       {hud.paused && (
         <PauseMenuOverlay
           graphicsQuality={hud.graphicsQuality}
+          cameraSensitivity={hud.cameraSensitivity}
+          timeOfDay={hud.timeOfDay}
+          autoTimeCycle={hud.autoTimeCycle}
+          weather={hud.weather}
+          customModelName={hud.customModelName}
           muted={hud.muted}
           radioName={radioDef.name}
           zoneName={hud.zoneName}
           cash={hud.cash}
           onResume={() => engine?.setPaused(false)}
           onSelectQuality={(q) => engine?.setGraphicsQuality(q)}
+          onChangeSensitivity={(v) => engine?.setCameraSensitivity(v)}
+          onSetTimeOfDay={(t) => engine?.setTimeOfDay(t)}
+          onToggleAutoTimeCycle={() => engine?.setAutoTimeCycle(!hud.autoTimeCycle)}
+          onSetWeather={(w) => engine?.setWeather(w)}
+          onImportGlb={(file) => void engine?.loadCustomCharacterFromFile(file)}
+          onResetGlb={() => engine?.resetCustomCharacter()}
           onToggleMute={() => engine?.toggleMute()}
           onCycleRadio={() => engine?.cycleRadioStation()}
           onSave={() => engine?.saveGameNow()}
@@ -1037,6 +1057,63 @@ export function GameHUD({ hud, engine }: GameHUDProps) {
                   </div>
                 </div>
 
+                {/* Camera Sensitivity & Custom 3D GLB Humanoid Model Loader */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-lg bg-[#141925] border border-white/10 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-white">Camera Sensitivity</span>
+                      <span className="font-display text-amber-300 tabular-nums">
+                        {Math.round(hud.cameraSensitivity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={2.2}
+                      step={0.05}
+                      value={hud.cameraSensitivity}
+                      onChange={(e) => engine?.setCameraSensitivity(parseFloat(e.target.value))}
+                      className="w-full accent-amber-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#141925] border border-white/10">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">
+                        {hud.customModelName ? `GLB: ${hud.customModelName}` : 'Custom 3D GLB Character'}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        Import rigged .glb / .gltf humanoid
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <label className="px-2.5 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>.GLB</span>
+                        <input
+                          type="file"
+                          accept=".glb,.gltf"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void engine?.loadCustomCharacterFromFile(f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                      {hud.customModelName && (
+                        <button
+                          onClick={() => engine?.resetCustomCharacter()}
+                          className="px-2 py-1.5 rounded-md bg-[#0c1018] border border-white/15 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                          title="Restore Default Sheru Bhai"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Estate & Crown Row */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="flex items-center justify-between gap-2 p-3 rounded-lg bg-[#141925] border border-amber-400/20">
@@ -1519,12 +1596,23 @@ function DockButton({
 
 function PauseMenuOverlay({
   graphicsQuality,
+  cameraSensitivity,
+  timeOfDay,
+  autoTimeCycle,
+  weather,
+  customModelName,
   muted,
   radioName,
   zoneName,
   cash,
   onResume,
   onSelectQuality,
+  onChangeSensitivity,
+  onSetTimeOfDay,
+  onToggleAutoTimeCycle,
+  onSetWeather,
+  onImportGlb,
+  onResetGlb,
   onToggleMute,
   onCycleRadio,
   onSave,
@@ -1532,12 +1620,23 @@ function PauseMenuOverlay({
   onMainMenu,
 }: {
   graphicsQuality: GraphicsQuality;
+  cameraSensitivity: number;
+  timeOfDay: TimeOfDay;
+  autoTimeCycle: boolean;
+  weather: WeatherMode;
+  customModelName: string | null;
   muted: boolean;
   radioName: string;
   zoneName: string;
   cash: number;
   onResume: () => void;
   onSelectQuality: (q: GraphicsQuality) => void;
+  onChangeSensitivity: (val: number) => void;
+  onSetTimeOfDay: (mode: TimeOfDay) => void;
+  onToggleAutoTimeCycle: () => void;
+  onSetWeather: (mode: WeatherMode) => void;
+  onImportGlb: (file: File) => void;
+  onResetGlb: () => void;
   onToggleMute: () => void;
   onCycleRadio: () => void;
   onSave: () => void;
@@ -1546,7 +1645,7 @@ function PauseMenuOverlay({
 }) {
   return (
     <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#050811]/88 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-[#0c111e] border border-amber-400/35 shadow-2xl p-5 space-y-4">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto sheru-scroll rounded-2xl bg-[#0c111e] border border-amber-400/35 shadow-2xl p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-3">
             <SheruLogoEmblem className="w-10 h-10" />
@@ -1591,6 +1690,120 @@ function PauseMenuOverlay({
                 {opt.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Dynamic Sky & Wet-Road Weather Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="space-y-1.5 p-2.5 rounded-xl bg-[#121827] border border-white/10">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200">
+              <span className="flex items-center gap-1">
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                Time of Day
+              </span>
+              <button
+                onClick={onToggleAutoTimeCycle}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                  autoTimeCycle ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                Auto {autoTimeCycle ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(['day', 'sunset', 'night'] as TimeOfDay[]).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => onSetTimeOfDay(t)}
+                  className={`py-1.5 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
+                    timeOfDay === t
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-[#0b101b] text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 p-2.5 rounded-xl bg-[#121827] border border-white/10">
+            <div className="text-[11px] font-semibold text-slate-200 flex items-center gap-1">
+              <CloudRain className="w-3.5 h-3.5 text-sky-400" />
+              Weather &amp; Wet Roads
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'clear', label: 'Clear' },
+                  { id: 'mist', label: 'Fog' },
+                  { id: 'storm', label: 'Rain' },
+                ] as Array<{ id: WeatherMode; label: string }>
+              ).map((w) => (
+                <button
+                  key={w.id}
+                  onClick={() => onSetWeather(w.id)}
+                  className={`py-1.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    weather === w.id
+                      ? 'bg-sky-400 text-slate-950'
+                      : 'bg-[#0b101b] text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {w.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Camera Sensitivity + Custom 3D GLB Humanoid Model Import */}
+        <div className="space-y-2 p-3 rounded-xl bg-[#121827] border border-white/10">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-200">Touch &amp; Mouse Camera Sensitivity</span>
+            <span className="font-display text-amber-300 tabular-nums">{Math.round(cameraSensitivity * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min={0.4}
+            max={2.2}
+            step={0.05}
+            value={cameraSensitivity}
+            onChange={(e) => onChangeSensitivity(parseFloat(e.target.value))}
+            className="w-full accent-amber-400 cursor-pointer"
+          />
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">
+                {customModelName ? `Active GLB: ${customModelName}` : 'Load Custom 3D Humanoid (.GLB/.GLTF)'}
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                Auto-scales &amp; binds Idle/Walk/Run/Jump skeletal animations
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <label className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+                <input
+                  type="file"
+                  accept=".glb,.gltf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) onImportGlb(f);
+                    e.currentTarget.value = '';
+                  }}
+                />
+              </label>
+              {customModelName && (
+                <button
+                  onClick={onResetGlb}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#1a2236] hover:bg-white/15 text-xs text-slate-200 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

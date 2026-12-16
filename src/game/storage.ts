@@ -32,6 +32,8 @@ export function createDefaultSave(): SaveData {
       typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
         ? 'medium'
         : 'high',
+    cameraSensitivity: 1.0,
+    autoTimeCycle: false,
   };
 }
 
@@ -41,6 +43,7 @@ export function loadSaveData(): SaveData {
     if (!raw) return createDefaultSave();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const defaults = createDefaultSave();
+    const rawSens = Number(parsed.cameraSensitivity);
     return {
       ...defaults,
       ...parsed,
@@ -53,6 +56,8 @@ export function loadSaveData(): SaveData {
       completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : [],
       speedUpgradeLevel: Math.max(1, Math.min(4, Number(parsed.speedUpgradeLevel) || 1)),
       handlingUpgradeLevel: Math.max(1, Math.min(4, Number(parsed.handlingUpgradeLevel) || 1)),
+      cameraSensitivity: Number.isFinite(rawSens) ? Math.max(0.4, Math.min(2.2, rawSens)) : 1.0,
+      autoTimeCycle: Boolean(parsed.autoTimeCycle),
     };
   } catch {
     return createDefaultSave();
